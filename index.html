@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>AR Shop Simulator | شبیه‌ساز فروشگاه واقعیت افزوده</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- Three.js r128 CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <!-- Live Camera Feed Background -->
+  <video id="camera-feed" autoplay playsinline muted></video>
+  <div id="virtual-bg-fallback"></div>
+
+  <!-- 3D WebGL / WebXR Canvas -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- AR Placement Reticle Overlay -->
+  <div id="ar-placement-overlay" class="hidden">
+    <div class="placement-card">
+      <div class="reticle-ring"></div>
+      <h3>تنظیم موقعیت فروشگاه در محیط</h3>
+      <p id="ar-mode-badge">حالت دوربین زنده (AR ترکیبی)</p>
+      <div class="placement-controls">
+        <button id="btn-place-center" class="btn primary">نصب فروشگاه در مرکز دید</button>
+        <button id="btn-toggle-cam-mode" class="btn secondary">تغییر به محیط سه‌بعدی کامل</button>
+      </div>
+      <p class="hint-text">یا روی صفحه لمس کنید تا فروشگاه در آن نقطه قرار گیرد</p>
+    </div>
+  </div>
+
+  <!-- Main Menu Screen -->
+  <div id="main-menu" class="overlay-screen active">
+    <div class="menu-container">
+      <div class="logo-badge">AR • 3D • TYCOON</div>
+      <h1>AR Shop Simulator</h1>
+      <p class="subtitle">فروشگاه‌داری لوازم دیجیتال در دنیای واقعی</p>
+
+      <div class="menu-buttons">
+        <button id="btn-start-new" class="btn primary large">شروع بازی جدید</button>
+        <button id="btn-continue-game" class="btn success large" disabled>ادامه بازی ذخیره شده</button>
+        <button id="btn-open-settings" class="btn secondary">تنظیمات و کیفیت گرافیک</button>
+        <button id="btn-open-guide" class="btn secondary">راهنمای بازی</button>
+      </div>
+
+      <div class="device-tag">بهینه‌شده برای موبایل (Samsung Galaxy A16 4G / WebGL)</div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top Stats Bar -->
+    <div class="hud-top">
+      <div class="stat-pill money">
+        <span class="stat-label">موجودی نقد</span>
+        <span id="hud-money" class="stat-value">50,000,000 تومان</span>
+      </div>
+      <div class="stat-pill rep">
+        <span class="stat-label">اعتبار</span>
+        <span id="hud-rep" class="stat-value">50 ★</span>
+      </div>
+      <div class="stat-pill stock">
+        <span class="stat-label">کالاهای قفسه</span>
+        <span id="hud-stock" class="stat-value">0</span>
+      </div>
+      <div class="stat-pill customers">
+        <span class="stat-label">مشتریان</span>
+        <span id="hud-customers" class="stat-value">0</span>
+      </div>
+      <div class="stat-pill day">
+        <span class="stat-label">روز</span>
+        <span id="hud-day" class="stat-value">1</span>
+      </div>
+    </div>
+
+    <!-- Environment & Player Movement Telemetry Pill -->
+    <div id="env-radar-badge">
+      <span id="env-status-text">اسکن محیط: آماده</span>
+      <span id="player-pos-text">موقعیت شما: (0.0m, 0.0m)</span>
+    </div>
+
+    <!-- Floating Event / Toast Notification -->
+    <div id="toast-container"></div>
+
+    <!-- Camera & Orbit Quick Controls -->
+    <div class="hud-side-controls">
+      <button id="btn-hud-camera" class="icon-btn" title="تغییر وضعیت دوربین / AR">📷</button>
+      <button id="btn-hud-reposition" class="icon-btn" title="تغییر مکان فروشگاه">📍</button>
+      <button id="btn-hud-sound" class="icon-btn" title="صدا">🔊</button>
+      <button id="btn-hud-pause" class="icon-btn" title="توقف / منو">⏸️</button>
+    </div>
+
+    <!-- Customer Screening Card (Appears at Store Entrance) -->
+    <div id="screening-panel" class="hidden">
+      <div class="screening-header">
+        <span class="badge-alert">بررسی ورود مشتری</span>
+        <span id="screen-customer-name">مشتری</span>
+      </div>
+      <div class="screening-body">
+        <p><strong>هدف مراجعه:</strong> <span id="screen-intent">-</span></p>
+        <p><strong>بودجه تخمینی:</strong> <span id="screen-budget">-</span></p>
+        <div class="clues-box">
+          <strong>سرنخ‌های رفتاری مشاهده‌شده:</strong>
+          <ul id="screen-clues"></ul>
+        </div>
+      </div>
+      <div class="screening-actions">
+        <button id="btn-admit-customer" class="btn success">اجازه ورود به فروشگاه ✔</button>
+        <button id="btn-deny-customer" class="btn danger">عدم اجازه ورود ✖</button>
+      </div>
+    </div>
+
+    <!-- Checkout / Interaction Prompt -->
+    <div id="checkout-panel" class="hidden">
+      <div class="checkout-info">
+        <h4 id="checkout-title">مشتری در صف صندوق</h4>
+        <p id="checkout-desc">آماده پرداخت فاکتور</p>
+      </div>
+      <button id="btn-process-checkout" class="btn primary">ثبت فروش و دریافت وجه 💳</button>
+    </div>
+
+    <!-- Bottom Navigation Dock -->
+    <div class="hud-bottom">
+      <button id="btn-nav-inventory" class="dock-btn">
+        <span>📦</span>
+        <small>انبار و محصولات</small>
+      </button>
+      <button id="btn-nav-manage" class="dock-btn">
+        <span>📊</span>
+        <small>مدیریت و ارتقا</small>
+      </button>
+      <button id="btn-nav-nextday" class="dock-btn accent">
+        <span>🌙</span>
+        <small>پایان روز</small>
+      </button>
+    </div>
+  </div>
+
+  <!-- Inventory & Supplier Modal -->
+  <div id="modal-inventory" class="modal hidden">
+    <div class="modal-content large">
+      <div class="modal-header">
+        <h2>انبار، تأمین‌کننده و قیمت‌گذاری</h2>
+        <button class="close-modal" data-close="modal-inventory">✖</button>
+      </div>
+      <div class="modal-body" id="inventory-list"></div>
+    </div>
+  </div>
+
+  <!-- Store Management & Upgrades Modal -->
+  <div id="modal-manage" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>مدیریت مالی و ارتقای فروشگاه</h2>
+        <button class="close-modal" data-close="modal-manage">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="finance-grid">
+          <div class="fin-card"><span>فروش امروز</span><strong id="fin-today-sales">0</strong></div>
+          <div class="fin-card"><span>سود خالص کل</span><strong id="fin-total-profit">0</strong></div>
+          <div class="fin-card"><span>اجاره روزانه</span><strong id="fin-daily-rent">2,000,000</strong></div>
+          <div class="fin-card"><span>رضایت مشتریان</span><strong id="fin-satisfaction">80%</strong></div>
+        </div>
+        <h3 class="section-title">ارتقاهای فروشگاه</h3>
+        <div id="upgrades-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>تنظیمات بازی و گرافیک</h2>
+        <button class="close-modal" data-close="modal-settings">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <label>سطح گرافیک (بهینه برای Galaxy A16):</label>
+          <select id="select-quality">
+            <option value="low">پایین (Low - حداکثر نرخ فریم)</option>
+            <option value="medium" selected>متوسط (Medium - متعادل)</option>
+            <option value="high">بالا (High - نورپردازی و سایه کامل)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label>حالت دوربین:</label>
+          <select id="select-cam-pref">
+            <option value="ar">واقعیت افزوده (دوربین زنده)</option>
+            <option value="virtual">محیط سه‌بعدی مجازی (بدون دوربین)</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <label>تشخیص حرکت و تحلیل محیط:</label>
+          <input type="checkbox" id="check-motion" checked />
+        </div>
+        <div class="setting-row">
+          <label>جلوه‌های صوتی و لرزشی:</label>
+          <input type="checkbox" id="check-sound" checked />
+        </div>
+        <button id="btn-save-settings" class="btn primary full">ذخیره تنظیمات</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Guide Modal -->
+  <div id="modal-guide" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>راهنمای بازی AR Shop Simulator</h2>
+        <button class="close-modal" data-close="modal-guide">✖</button>
+      </div>
+      <div class="modal-body guide-text">
+        <p><strong>۱. راه‌اندازی فروشگاه در محیط:</strong> پس از شروع بازی، دوربین گوشی فعال می‌شود. نقطه دلخواه خود روی محیط را انتخاب کنید تا فروشگاه سه‌بعدی آنجا ساخته شود.</p>
+        <p><strong>۲. حرکت واقعی در مپ با راه رفتن:</strong> بدون نیاز به دکمه‌های جهت‌دار! وقتی در دنیای واقعی راه می‌روید، شتاب‌سنج و ژیروسکوپ گوشی + آنالیز تصویر محیط، حرکت شما را تشخیص داده و شما را به‌صورت روان در مپ سه‌بعدی فروشگاه جابه‌جا می‌کنند.</p>
+        <p><strong>۳. مدیریت موجودی و قیمت‌ها:</strong> از بخش «انبار و محصولات» کالاهای دیجیتال بخرید و قیمت فروش را تنظیم کنید. کالاها به‌صورت سه‌بعدی روی قفسه‌ها چیده می‌شوند.</p>
+        <p><strong>۴. بررسی مشتریان:</strong> هر مشتری مجازی هنگام ورود سرنخ‌های رفتاری دارد. مشتریان واقعی و خریدار را راه بدهید و از ورود افراد مزاحم یا خرابکار جلوگیری کنید.</p>
+        <p><strong>۵. صندوق و فروش:</strong> مشتریان پس از انتخاب کالا به صندوق می‌آیند. با لمس دکمه صندوق، فروش ثبت شده و سود به حساب شما واریز می‌شود.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause Modal -->
+  <div id="modal-pause" class="modal hidden">
+    <div class="modal-content small">
+      <div class="modal-header">
+        <h2>بازی متوقف شد</h2>
+      </div>
+      <div class="modal-body menu-buttons">
+        <button id="btn-resume-game" class="btn primary">ادامه بازی</button>
+        <button id="btn-pause-save" class="btn success">ذخیره دستی بازی</button>
+        <button id="btn-pause-settings" class="btn secondary">تنظیمات گرافیک</button>
+        <button id="btn-exit-menu" class="btn danger">بازگشت به منوی اصلی</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modular Game Scripts -->
+  <script src="js/storage.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/products.js"></script>
+  <script src="js/camera_ar.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/customers.js"></script>
+  <script src="js/economy.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
